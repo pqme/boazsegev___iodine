@@ -2085,6 +2085,7 @@ module Iodine
     # - {Ed25519} - Digital signatures (with key conversion to X25519)
     # - {X25519} - Key exchange and public-key encryption (ECIES with ChaCha20, AES-128, or AES-256)
     # - {HKDF} - Key derivation (RFC 5869)
+    # - {X25519MLKEM768} - Post-quantum hybrid key encapsulation (X25519 + ML-KEM-768)
     #
     # @note This module is under `Iodine::Base` as the API may change between versions.
     module Crypto
@@ -2477,6 +2478,105 @@ module Iodine
         def self.derive(ikm:, salt: nil, info: nil, length: 32, sha384: false); end
       end
 
+      # X25519+ML-KEM-768 Post-Quantum Hybrid Key Encapsulation Mechanism.
+      #
+      # X25519MLKEM768 combines classical X25519 elliptic curve Diffie-Hellman with
+      # ML-KEM-768 (formerly known as Kyber), a post-quantum lattice-based KEM.
+      # This hybrid approach provides security against both classical and quantum
+      # computer attacks.
+      #
+      # The hybrid construction ensures that even if one algorithm is broken,
+      # the other still provides security. This is the recommended approach for
+      # transitioning to post-quantum cryptography.
+      #
+      # Key sizes:
+      # - Secret key: 2432 bytes (ML-KEM-768 sk + X25519 sk)
+      # - Public key: 1216 bytes (ML-KEM-768 pk + X25519 pk)
+      # - Ciphertext: 1120 bytes (ML-KEM-768 ct + X25519 ephemeral pk)
+      # - Shared secret: 64 bytes (ML-KEM-768 ss || X25519 ss)
+      #
+      # @note This is a Key Encapsulation Mechanism (KEM), not direct encryption.
+      #   Use the shared secret with a symmetric cipher (e.g., AES-256-GCM or
+      #   ChaCha20-Poly1305) to encrypt actual data.
+      #
+      # @example Complete key exchange workflow
+      #   # Recipient generates a keypair
+      #   secret_key, public_key = Iodine::Base::Crypto::X25519MLKEM768.keypair
+      #
+      #   # Sender encapsulates a shared secret using recipient's public key
+      #   ciphertext, sender_shared = Iodine::Base::Crypto::X25519MLKEM768.encapsulate(public_key: public_key)
+      #
+      #   # Recipient decapsulates to obtain the same shared secret
+      #   recipient_shared = Iodine::Base::Crypto::X25519MLKEM768.decapsulate(
+      #     ciphertext: ciphertext,
+      #     secret_key: secret_key
+      #   )
+      #
+      #   # sender_shared == recipient_shared (64 bytes)
+      #   # Now both parties can use the shared secret for symmetric encryption
+      module X25519MLKEM768
+        # Generates a new X25519+ML-KEM-768 hybrid key encapsulation keypair.
+        #
+        # @return [Array<String, String>] [secret_key, public_key]
+        #   - secret_key: 2432-byte binary string
+        #   - public_key: 1216-byte binary string
+        # @raise [RuntimeError] if key generation fails
+        #
+        # @note Post-quantum secure. The keypair combines classical X25519 with
+        #   ML-KEM-768 (Kyber) for protection against both classical and quantum attacks.
+        #
+        # @example
+        #   secret_key, public_key = Iodine::Base::Crypto::X25519MLKEM768.keypair
+        #   # secret_key.bytesize => 2432
+        #   # public_key.bytesize => 1216
+        def self.keypair; end
+
+        # Encapsulates a shared secret for the given public key.
+        #
+        # The sender uses this method to generate a shared secret and ciphertext.
+        # The ciphertext is sent to the recipient, who can decapsulate it using
+        # their secret key to obtain the same shared secret.
+        #
+        # @param public_key [String] 1216-byte recipient's public key
+        # @return [Array<String, String>] [ciphertext, shared_secret]
+        #   - ciphertext: 1120-byte binary string to send to recipient
+        #   - shared_secret: 64-byte binary string for symmetric encryption
+        # @raise [ArgumentError] if public_key is not 1216 bytes
+        # @raise [RuntimeError] if encapsulation fails
+        #
+        # @note Send the ciphertext to the recipient who can decapsulate it to
+        #   obtain the same shared secret. The shared secret should be used with
+        #   a symmetric cipher for actual data encryption.
+        #
+        # @example
+        #   # Sender encapsulates a shared secret
+        #   ciphertext, shared_secret = Iodine::Base::Crypto::X25519MLKEM768.encapsulate(
+        #     public_key: recipient_public_key
+        #   )
+        #   # Send ciphertext to recipient
+        #   # Use shared_secret with AES-256-GCM or ChaCha20-Poly1305
+        def self.encapsulate(public_key:); end
+
+        # Decapsulates a shared secret using your secret key.
+        #
+        # The recipient uses this method to recover the shared secret from the
+        # ciphertext sent by the sender.
+        #
+        # @param ciphertext [String] 1120-byte ciphertext from encapsulate
+        # @param secret_key [String] 2432-byte secret key from keypair
+        # @return [String] 64-byte shared secret (same as encapsulate returned)
+        # @raise [ArgumentError] if ciphertext is not 1120 bytes or secret_key is not 2432 bytes
+        # @raise [RuntimeError] if decapsulation fails (invalid key or ciphertext)
+        #
+        # @example
+        #   # Recipient decapsulates the shared secret
+        #   shared_secret = Iodine::Base::Crypto::X25519MLKEM768.decapsulate(
+        #     ciphertext: received_ciphertext,
+        #     secret_key: my_secret_key
+        #   )
+        #   # shared_secret matches what the sender obtained from encapsulate
+        def self.decapsulate(ciphertext:, secret_key:); end
+      end
     end
   end
 
