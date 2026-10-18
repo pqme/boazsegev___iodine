@@ -556,6 +556,60 @@ FIO_SFUNC VALUE iodine_crypto_ed25519_verify(int argc,
   (void)self;
 }
 
+/**
+ * Converts an Ed25519 secret key to an X25519 secret key.
+ *
+ * This allows using an Ed25519 signing key for X25519 key exchange.
+ *
+ * @param ed_secret_key: [String] 32-byte Ed25519 secret key
+ * @return [String] 32-byte X25519 secret key
+ */
+FIO_SFUNC VALUE iodine_crypto_ed25519_to_x25519_secret(int argc,
+                                                       VALUE *argv,
+                                                       VALUE self) {
+  fio_buf_info_s ed_sk = FIO_BUF_INFO0;
+  iodine_rb2c_arg(argc, argv, IODINE_ARG_BUF(ed_sk, 0, "ed_secret_key", 1));
+
+  if (ed_sk.len != 32)
+    rb_raise(rb_eArgError,
+             "ed_secret_key must be 32 bytes (got %zu)",
+             ed_sk.len);
+
+  uint8_t x_sk[32];
+  fio_ed25519_sk_to_x25519(x_sk, (const uint8_t *)ed_sk.buf);
+  VALUE result = rb_str_new((const char *)x_sk, 32);
+  /* Clear secret key from stack */
+  fio_memset(x_sk, 0, 32);
+  return result;
+  (void)self;
+}
+
+/**
+ * Converts an Ed25519 public key to an X25519 public key.
+ *
+ * This allows encrypting to someone who has only shared their Ed25519
+ * signing public key.
+ *
+ * @param ed_public_key: [String] 32-byte Ed25519 public key
+ * @return [String] 32-byte X25519 public key
+ */
+FIO_SFUNC VALUE iodine_crypto_ed25519_to_x25519_public(int argc,
+                                                       VALUE *argv,
+                                                       VALUE self) {
+  fio_buf_info_s ed_pk = FIO_BUF_INFO0;
+  iodine_rb2c_arg(argc, argv, IODINE_ARG_BUF(ed_pk, 0, "ed_public_key", 1));
+
+  if (ed_pk.len != 32)
+    rb_raise(rb_eArgError,
+             "ed_public_key must be 32 bytes (got %zu)",
+             ed_pk.len);
+
+  uint8_t x_pk[32];
+  fio_ed25519_pk_to_x25519(x_pk, (const uint8_t *)ed_pk.buf);
+  return rb_str_new((const char *)x_pk, 32);
+  (void)self;
+}
+
 /* *****************************************************************************
 X25519 Key Exchange
 ***************************************************************************** */
@@ -728,7 +782,8 @@ FIO_SFUNC VALUE iodine_crypto_x25519_decrypt(int argc,
 }
 
 /**
- * Encrypts a message using X25519 public-key encryption (ECIES) with AES-128-GCM.
+ * Encrypts a message using X25519 public-key encryption (ECIES) with
+ * AES-128-GCM.
  *
  * Uses ephemeral key agreement + AES-128-GCM for authenticated encryption.
  * Only the recipient with the matching secret key can decrypt.
@@ -759,12 +814,11 @@ FIO_SFUNC VALUE iodine_crypto_x25519_encrypt_aes128(int argc,
   VALUE ciphertext = rb_str_buf_new(out_len);
   rb_str_set_len(ciphertext, out_len);
 
-  int result =
-      fio_x25519_encrypt((uint8_t *)RSTRING_PTR(ciphertext),
-                         message.buf,
-                         message.len,
-                         (fio_crypto_enc_fn *)fio_aes128_gcm_enc,
-                         (const uint8_t *)recipient_pk.buf);
+  int result = fio_x25519_encrypt((uint8_t *)RSTRING_PTR(ciphertext),
+                                  message.buf,
+                                  message.len,
+                                  (fio_crypto_enc_fn *)fio_aes128_gcm_enc,
+                                  (const uint8_t *)recipient_pk.buf);
 
   if (result != 0)
     rb_raise(rb_eRuntimeError, "Encryption failed");
@@ -774,7 +828,8 @@ FIO_SFUNC VALUE iodine_crypto_x25519_encrypt_aes128(int argc,
 }
 
 /**
- * Decrypts a message using X25519 public-key encryption (ECIES) with AES-128-GCM.
+ * Decrypts a message using X25519 public-key encryption (ECIES) with
+ * AES-128-GCM.
  *
  * @param ciphertext [String] Ciphertext from X25519.encrypt_aes128
  * @param secret_key: [String] 32-byte recipient's secret key
@@ -803,12 +858,11 @@ FIO_SFUNC VALUE iodine_crypto_x25519_decrypt_aes128(int argc,
   VALUE plaintext = rb_str_buf_new(out_len);
   rb_str_set_len(plaintext, out_len);
 
-  int result =
-      fio_x25519_decrypt((uint8_t *)RSTRING_PTR(plaintext),
-                         (const uint8_t *)ciphertext.buf,
-                         ciphertext.len,
-                         (fio_crypto_dec_fn *)fio_aes128_gcm_dec,
-                         (const uint8_t *)sk.buf);
+  int result = fio_x25519_decrypt((uint8_t *)RSTRING_PTR(plaintext),
+                                  (const uint8_t *)ciphertext.buf,
+                                  ciphertext.len,
+                                  (fio_crypto_dec_fn *)fio_aes128_gcm_dec,
+                                  (const uint8_t *)sk.buf);
 
   if (result != 0)
     rb_raise(rb_eRuntimeError, "Decryption failed (authentication error)");
@@ -818,7 +872,8 @@ FIO_SFUNC VALUE iodine_crypto_x25519_decrypt_aes128(int argc,
 }
 
 /**
- * Encrypts a message using X25519 public-key encryption (ECIES) with AES-256-GCM.
+ * Encrypts a message using X25519 public-key encryption (ECIES) with
+ * AES-256-GCM.
  *
  * Uses ephemeral key agreement + AES-256-GCM for authenticated encryption.
  * Only the recipient with the matching secret key can decrypt.
@@ -849,12 +904,11 @@ FIO_SFUNC VALUE iodine_crypto_x25519_encrypt_aes256(int argc,
   VALUE ciphertext = rb_str_buf_new(out_len);
   rb_str_set_len(ciphertext, out_len);
 
-  int result =
-      fio_x25519_encrypt((uint8_t *)RSTRING_PTR(ciphertext),
-                         message.buf,
-                         message.len,
-                         (fio_crypto_enc_fn *)fio_aes256_gcm_enc,
-                         (const uint8_t *)recipient_pk.buf);
+  int result = fio_x25519_encrypt((uint8_t *)RSTRING_PTR(ciphertext),
+                                  message.buf,
+                                  message.len,
+                                  (fio_crypto_enc_fn *)fio_aes256_gcm_enc,
+                                  (const uint8_t *)recipient_pk.buf);
 
   if (result != 0)
     rb_raise(rb_eRuntimeError, "Encryption failed");
@@ -864,7 +918,8 @@ FIO_SFUNC VALUE iodine_crypto_x25519_encrypt_aes256(int argc,
 }
 
 /**
- * Decrypts a message using X25519 public-key encryption (ECIES) with AES-256-GCM.
+ * Decrypts a message using X25519 public-key encryption (ECIES) with
+ * AES-256-GCM.
  *
  * @param ciphertext [String] Ciphertext from X25519.encrypt_aes256
  * @param secret_key: [String] 32-byte recipient's secret key
@@ -893,12 +948,11 @@ FIO_SFUNC VALUE iodine_crypto_x25519_decrypt_aes256(int argc,
   VALUE plaintext = rb_str_buf_new(out_len);
   rb_str_set_len(plaintext, out_len);
 
-  int result =
-      fio_x25519_decrypt((uint8_t *)RSTRING_PTR(plaintext),
-                         (const uint8_t *)ciphertext.buf,
-                         ciphertext.len,
-                         (fio_crypto_dec_fn *)fio_aes256_gcm_dec,
-                         (const uint8_t *)sk.buf);
+  int result = fio_x25519_decrypt((uint8_t *)RSTRING_PTR(plaintext),
+                                  (const uint8_t *)ciphertext.buf,
+                                  ciphertext.len,
+                                  (fio_crypto_dec_fn *)fio_aes256_gcm_dec,
+                                  (const uint8_t *)sk.buf);
 
   if (result != 0)
     rb_raise(rb_eRuntimeError, "Decryption failed (authentication error)");
@@ -1039,6 +1093,14 @@ static void Init_Iodine_Crypto(void) {
                             "verify",
                             iodine_crypto_ed25519_verify,
                             -1);
+  rb_define_module_function(iodine_rb_ED25519,
+                            "to_x25519_secret",
+                            iodine_crypto_ed25519_to_x25519_secret,
+                            -1);
+  rb_define_module_function(iodine_rb_ED25519,
+                            "to_x25519_public",
+                            iodine_crypto_ed25519_to_x25519_public,
+                            -1);
 
   /* Iodine::Base::Crypto::X25519 */
   iodine_rb_X25519 = rb_define_module_under(iodine_rb_CRYPTO, "X25519");
@@ -1087,6 +1149,7 @@ static void Init_Iodine_Crypto(void) {
                             "derive",
                             iodine_crypto_hkdf_derive,
                             -1);
+
 }
 
 #endif /* H___IODINE_CRYPTO___H */
